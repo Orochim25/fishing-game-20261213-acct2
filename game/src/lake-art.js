@@ -145,11 +145,46 @@ export function drawSkyAndLand(ctx, G, pal) {
   mountainRange(ctx, HORIZON, 240, pal.mtnFar, 1.7, true);
   mountainRange(ctx, HORIZON, 150, pal.mtnNear, 4.2, false);
 
+  // Layered mist bands hugging the shoreline (thickest at dawn/dusk).
+  const mistStrength = 0.16 + 0.3 * Math.abs(G.phaseT - 0.42);
+  for (let i = 0; i < 4; i++) {
+    const y = HORIZON - 58 + i * 26;
+    const xoff = Math.sin(G.t * 0.1 + i * 2.2) * 70;
+    const grad = ctx.createLinearGradient(0, y - 20, 0, y + 20);
+    grad.addColorStop(0, 'rgba(245,250,255,0)');
+    grad.addColorStop(0.5, `rgba(245,250,255,${mistStrength})`);
+    grad.addColorStop(1, 'rgba(245,250,255,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-140 + xoff, y - 20, W + 280, 40);
+  }
+
+  // Birds crossing the sky in a loose V.
+  drawBirdFlock(ctx, G);
+
   // Pine shoreline.
   for (let i = 0; i < 46; i++) {
     const x = i * 29 + ((i * 37) % 13);
     const h = 44 + ((i * 53) % 46);
     pineTree(ctx, x, HORIZON + 6, h, pal.pine);
+  }
+}
+
+function drawBirdFlock(ctx, G) {
+  // Seven birds, flapping, drifting slowly across the upper sky.
+  const drift = ((G.t * 14) % (W + 420)) - 210;
+  ctx.strokeStyle = 'rgba(24,38,58,.8)';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 7; i++) {
+    const bx = drift + (i % 4) * 52 - Math.floor(i / 4) * 30;
+    const by = 92 + Math.abs(i - 3) * 17 + Math.sin(G.t * 1.3 + i) * 4;
+    const flap = Math.sin(G.t * 7 + i * 1.4) * 7;
+    const wing = 15 - (i % 3) * 2;
+    ctx.beginPath();
+    ctx.moveTo(bx - wing, by - flap);
+    ctx.quadraticCurveTo(bx - wing * 0.4, by + 3, bx, by);
+    ctx.quadraticCurveTo(bx + wing * 0.4, by + 3, bx + wing, by - flap);
+    ctx.stroke();
   }
 }
 
@@ -186,9 +221,13 @@ export function drawWater(ctx, G, pal) {
   }
 
   // Lily pads with lotus flowers.
-  const pads = [[520, 668, 34], [612, 706, 26], [1010, 688, 38], [1120, 640, 24], [880, 736, 30], [700, 646, 20]];
+  const pads = [[520, 668, 34], [612, 706, 26], [1010, 688, 38], [1120, 640, 24], [880, 736, 30], [700, 646, 20],
+    [786, 700, 22], [1096, 724, 28], [574, 742, 24], [958, 622, 18], [1184, 700, 20], [664, 764, 26]];
   for (const [x, y, r] of pads) {
     const bob = Math.sin(G.t * 1.3 + x) * 2;
+    // Pad shadow + reflection smear.
+    ctx.fillStyle = 'rgba(8,30,44,.35)';
+    ctx.beginPath(); ctx.ellipse(x, y + bob + r * 0.34, r * 1.04, r * 0.3, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#2f7a4d';
     ctx.beginPath();
     ctx.ellipse(x, y + bob, r, r * 0.36, 0, 0.35, Math.PI * 2 - 0.35);
@@ -196,7 +235,7 @@ export function drawWater(ctx, G, pal) {
     ctx.fillStyle = '#3f9a63';
     ctx.beginPath(); ctx.ellipse(x - r * 0.25, y + bob - 2, r * 0.55, r * 0.2, -0.2, 0, Math.PI * 2); ctx.fill();
   }
-  for (const [x, y] of [[536, 656], [1028, 674], [896, 724]]) {
+  for (const [x, y] of [[536, 656], [1028, 674], [896, 724], [798, 690], [1108, 714]]) {
     const bob = Math.sin(G.t * 1.3 + x) * 2;
     ctx.fillStyle = '#ffb7d5';
     for (let p = -2; p <= 2; p++) {
@@ -212,6 +251,19 @@ export function drawWater(ctx, G, pal) {
   drawReeds(ctx, G, 18, 760, 9);
   drawReeds(ctx, G, 1216, 770, 8);
   drawReeds(ctx, G, 452, 726, 5);
+  drawReeds(ctx, G, 1150, 792, 6);
+  drawReeds(ctx, G, 500, 786, 4);
+
+  // Dock + lantern reflections shimmering under the planks.
+  for (let i = 0; i < 26; i++) {
+    const y = DOCK_Y + 34 + i * 6.4;
+    const wob = Math.sin(G.t * 2.4 + i * 1.9) * 14;
+    ctx.fillStyle = `rgba(255,196,92,${Math.max(0.03, 0.34 - i * 0.012)})`;
+    ctx.fillRect(52 + wob, y, 34, 3);
+    ctx.fillRect(428 - wob, y, 34, 3);
+    ctx.fillStyle = `rgba(70,45,26,${Math.max(0.03, 0.3 - i * 0.011)})`;
+    ctx.fillRect(120 + wob * 0.6, y, 220, 3.4);
+  }
 }
 
 function drawReeds(ctx, G, baseX, baseY, count) {
@@ -653,10 +705,10 @@ export function drawWeather(ctx, G) {
       ctx.fillRect(-120 + xoff, y - 34, W + 240, 68);
     }
   }
-  // Fireflies at dusk.
-  if (G.phaseT > 0.62) {
-    const a = Math.min(1, (G.phaseT - 0.62) / 0.3);
-    for (let i = 0; i < 42; i++) {
+  // Fireflies from late sunset onward.
+  if (G.phaseT > 0.54) {
+    const a = Math.min(1, (G.phaseT - 0.54) / 0.3);
+    for (let i = 0; i < 64; i++) {
       const x = (i * 167.3 + Math.sin(G.t * 0.7 + i * 2.1) * 46) % W;
       const y = 430 + ((i * 71.9) % 300) + Math.cos(G.t * 0.9 + i) * 18;
       const pulse = 0.35 + 0.65 * Math.abs(Math.sin(G.t * 1.6 + i * 1.3));
