@@ -14,6 +14,10 @@ import {
 import {
   marketMultiplier, todaysMarketBoard, trophyRecord, achievementBadges, weatherForecast,
 } from './market.js';
+import {
+  sizeRankFor, bestSizeGrade, dailyTournamentBoard, comboFeverTier,
+  rodSkinCollection, equippedRodSkin,
+} from './tournament.js';
 
 const canvas = document.getElementById('lake');
 const ctx = canvas.getContext('2d');
@@ -124,9 +128,14 @@ function rollCatch(sp) {
   const mul = marketMultiplier(sp, G.dayNumber);
   let coins = Math.round(sp.value * (0.6 + 1.15 * f) * mul);
   if (G.perfect) coins = Math.round(coins * 1.25);
+  // Trophy-size fish and combo fever both pay a visible bonus.
+  const rank = sizeRankFor(sp, kg);
+  coins = Math.round(coins * (1 + rank.bonusPct / 100));
+  const fever = comboFeverTier(G.combo);
+  if (fever) coins = Math.round(coins * (1 + fever.bonusPct / 100));
   return {
     species: sp, kg, lenCm, coins, perfect: G.perfect, isNew: !G.log[sp.id],
-    marketPct: Math.round((mul - 1) * 100),
+    marketPct: Math.round((mul - 1) * 100), rank, fever,
   };
 }
 
@@ -404,7 +413,14 @@ function drawHud() {
   label(`🎣 Caught ${G.caughtToday}`, 240, 42, 27, '#ffffff', 'left', 900);
   pill(452, 14, 268, 54);
   label(`${ph.icon} ${ph.label}  ${weather.icon} ${weather.label}`, 474, 42, 26, '#cfe8ff', 'left', 900);
-  if (G.combo >= 2) {
+  const fever = comboFeverTier(G.combo);
+  if (fever) {
+    const pulse = 0.82 + Math.sin(G.t * 6) * 0.18;
+    ctx.globalAlpha = pulse;
+    pill(732, 14, 280, 54, 'rgba(150,44,8,.94)');
+    ctx.globalAlpha = 1;
+    label(`${fever.icon} ${fever.name} +${fever.bonusPct}%`, 752, 42, 23, '#ffe9a3', 'left', 900);
+  } else if (G.combo >= 2) {
     pill(732, 14, 196, 54, 'rgba(120,52,10,.88)');
     label(`🔥 Combo ×${G.combo}`, 754, 42, 26, '#ffb347', 'left', 900);
   }
@@ -420,7 +436,7 @@ function drawHud() {
 
   // Quest tracker (hidden while reeling or while panels are open,
   // so it never collides with the tension meter or shop/log).
-  if (G.state !== 'reeling' && G.state !== 'caught' && !G.shopOpen && !G.logOpen) {
+  if (G.state !== 'reeling' && G.state !== 'charging' && G.state !== 'caught' && !G.shopOpen && !G.logOpen) {
     const qx = 16; const qy = 82;
   ctx.fillStyle = 'rgba(9,26,44,.66)';
   roundRect(ctx, qx, qy, 360, 118, 14); ctx.fill();
@@ -504,6 +520,61 @@ function drawForecastChip() {
   label(text, 1262 - wdt / 2, 340, 18.5, '#cfe8ff', 'center', 800);
 }
 
+// Daily tournament leaderboard: rival anglers vs your earned-today,
+// pinned left while reeling so the stakes are always in frame.
+function drawTournamentPanel() {
+  if (G.shopOpen || G.logOpen || G.state === 'title' || G.state === 'caught') return;
+  if (G.state !== 'reeling' && G.state !== 'charging') return;
+  const board = dailyTournamentBoard(G.dayNumber, G.earnedToday, G.caughtToday);
+  const x = 16; const y = 82; const w = 336; const h = 92 + board.rows.length * 30;
+  ctx.fillStyle = 'rgba(9,26,44,.8)';
+  roundRect(ctx, x, y, w, h, 16); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,213,74,.75)'; ctx.lineWidth = 2.2;
+  roundRect(ctx, x, y, w, h, 16); ctx.stroke();
+  label('🏆 Tournament', x + 18, y + 26, 22, '#ffd54a', 'left', 900);
+  label(`prize ${board.prize}🪙`, x + w - 18, y + 26, 18, '#ffe9a3', 'right', 800);
+  board.rows.forEach((row, i) => {
+    const cy = y + 58 + i * 30;
+    if (row.isPlayer) {
+      ctx.fillStyle = 'rgba(255,213,74,.2)';
+      roundRect(ctx, x + 10, cy - 14, w - 20, 28, 9); ctx.fill();
+    }
+    const medal = ['🥇', '🥈', '🥉'][i] || `${row.place}.`;
+    const shortName = row.name.replace(' of the Reeds', '').replace(' Quickcast', '').replace('Old ', '');
+    label(`${medal} ${row.icon} ${shortName}`, x + 20, cy, 18,
+      row.isPlayer ? '#ffd54a' : '#eaf4ff', 'left', row.isPlayer ? 900 : 700);
+    label(`${row.earned}🪙`, x + w - 18, cy, 18,
+      row.isPlayer ? '#ffd54a' : '#9fc3dd', 'right', 800);
+  });
+  label(board.leading ? '👑 You lead the lake today!'
+    : `🎯 ${board.gapToLeader}🪙 behind the leader`,
+  x + 18, y + h - 18, 18, board.leading ? '#a8ffc9' : '#ffb347', 'left', 900);
+}
+
+// Scrolling fish-market ticker along the waterline: today's hot and
+// cold species with their price swings, like a dockside stock board.
+function drawMarketTicker() {
+  if (G.shopOpen || G.logOpen || G.state === 'title' || G.state === 'caught') return;
+  const board = todaysMarketBoard(G.dayNumber);
+  const parts = board.hot.map((r) => `${r.species.name} ▲+${r.pct}%`);
+  parts.push(`${board.cold.species.name} ▼${board.cold.pct}%`);
+  const text = `📈 MARKET  ${parts.join('   ·   ')}   ·   S-rank size pays +50%   ·   `;
+  const wdt = 560;
+  const x = W / 2 - wdt / 2; const y = 606;
+  ctx.save();
+  ctx.fillStyle = 'rgba(8,22,38,.78)';
+  roundRect(ctx, x, y, wdt, 34, 17); ctx.fill();
+  ctx.strokeStyle = 'rgba(168,255,201,.5)'; ctx.lineWidth = 1.6;
+  roundRect(ctx, x, y, wdt, 34, 17); ctx.stroke();
+  ctx.beginPath(); roundRect(ctx, x + 8, y, wdt - 16, 34, 17); ctx.clip();
+  ctx.font = '800 17px "Segoe UI", system-ui, sans-serif';
+  const tw = ctx.measureText(text).width;
+  const off = (G.t * 55) % tw;
+  label(text, x + 14 - off, y + 18, 17, '#a8ffc9', 'left', 800);
+  label(text, x + 14 - off + tw, y + 18, 17, '#a8ffc9', 'left', 800);
+  ctx.restore();
+}
+
 function drawPrompt() {
   if (G.shopOpen || G.logOpen) return;
   const prompts = {
@@ -554,8 +625,8 @@ function drawPowerMeter() {
 
 function drawTensionMeter() {
   if (G.state !== 'reeling' || !G.fish) return;
-  const x = 1188; const y = 262; const h = 330; const w = 40;
-  label('TENSION', x + w / 2, y - 44, 17, '#ffffff', 'center', 900);
+  const x = 1212; const y = 292; const h = 300; const w = 42;
+  label('TENSION', x + w / 2, y - 20, 16, '#ffffff', 'center', 900);
   ctx.fillStyle = 'rgba(8,20,34,.85)';
   roundRect(ctx, x, y, w, h, 14); ctx.fill();
   const zoneY = (v) => y + h - (v / 112) * h;
@@ -664,9 +735,18 @@ function drawLog() {
     ctx.lineWidth = 1.8;
     roundRect(ctx, cx + 4, cy, cellW - 8, cellH - 8, 12); ctx.stroke();
     if (entry) {
-      drawFish(ctx, sp, cx + 58, cy + 27, 62, 0, { t: G.t, phase: i });
-      label(sp.name, cx + 104, cy + 19, 17.5, '#ffffff', 'left', 800);
-      label(`×${entry.count} · best ${entry.bestKg.toFixed(1)} kg`, cx + 104, cy + 41, 15, RARITY[sp.rarity].color, 'left', 700);
+      drawFish(ctx, sp, cx + 52, cy + 27, 56, 0, { t: G.t, phase: i });
+      label(sp.name, cx + 94, cy + 19, 16, '#ffffff', 'left', 800);
+      label(`×${entry.count} · best ${entry.bestKg.toFixed(1)} kg`, cx + 94, cy + 41, 14.5, RARITY[sp.rarity].color, 'left', 700);
+      // Size-rank medal for the best specimen of this species.
+      const grade = bestSizeGrade(sp, entry);
+      if (grade) {
+        ctx.fillStyle = grade.color;
+        ctx.beginPath(); ctx.arc(cx + cellW - 24, cy + 27, 14, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(20,30,45,.65)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(cx + cellW - 24, cy + 27, 14, 0, Math.PI * 2); ctx.stroke();
+        label(grade.grade, cx + cellW - 24, cy + 28, 17, '#1c2a3a', 'center', 900);
+      }
     } else {
       ctx.save();
       ctx.globalAlpha = 0.5;
@@ -680,23 +760,38 @@ function drawLog() {
   // Trophy wall + achievement badges under the species grid.
   const trophy = trophyRecord(G.log);
   if (trophy) {
-    label(`🏆 Trophy: ${trophy.species.name} · ${trophy.kg.toFixed(2)} kg`,
-      x + 24, y + h - 74, 20, '#ffd54a', 'left', 900);
+    label(`🏆 ${trophy.species.name} · ${trophy.kg.toFixed(2)} kg`,
+      x + 24, y + h - 24, 17, '#ffd54a', 'left', 900);
   }
   const badges = achievementBadges(G.log, G);
   badges.forEach((b, i) => {
-    const bx = x + 42 + i * 38;
+    const bx = x + w - 40 - (badges.length - 1 - i) * 34;
     ctx.globalAlpha = b.unlocked ? 1 : 0.28;
     ctx.fillStyle = b.unlocked ? 'rgba(255,205,110,.22)' : 'rgba(255,255,255,.06)';
-    ctx.beginPath(); ctx.arc(bx, y + h - 32, 18, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(bx, y + h - 22, 15, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = b.unlocked ? '#ffd54a' : 'rgba(255,255,255,.3)';
     ctx.lineWidth = 1.8;
-    ctx.beginPath(); ctx.arc(bx, y + h - 32, 18, 0, Math.PI * 2); ctx.stroke();
-    label(b.icon, bx, y + h - 31, 19, '#ffffff', 'center', 800);
+    ctx.beginPath(); ctx.arc(bx, y + h - 22, 15, 0, Math.PI * 2); ctx.stroke();
+    label(b.icon, bx, y + h - 21, 16, '#ffffff', 'center', 800);
     ctx.globalAlpha = 1;
   });
-  label(`${G.caughtToday} fish · ${G.earnedToday}🪙 · ×${G.bestCombo} combo`,
-    x + w - 24, y + h - 32, 18, '#ffe9a3', 'right', 800);
+  // Rod-skin collection strip: unlocked skins glow, locked show goal.
+  const skins = rodSkinCollection(G.log, G.bestCombo);
+  const equipped = equippedRodSkin(G.log, G.bestCombo);
+  label(`🎨 Rod skins · equipped: ${equipped.icon} ${equipped.name} · ${G.caughtToday} fish · ×${G.bestCombo} combo`,
+    x + 24, y + h - 84, 16.5, '#cfe8ff', 'left', 800);
+  skins.forEach((skin, i) => {
+    const sx = x + 24 + i * 138;
+    ctx.globalAlpha = skin.unlocked ? 1 : 0.42;
+    ctx.fillStyle = skin.id === equipped.id ? 'rgba(255,213,74,.24)' : 'rgba(255,255,255,.07)';
+    roundRect(ctx, sx, y + h - 72, 128, 28, 10); ctx.fill();
+    ctx.strokeStyle = skin.unlocked ? skin.blank : 'rgba(255,255,255,.25)';
+    ctx.lineWidth = 2.4;
+    roundRect(ctx, sx, y + h - 72, 128, 28, 10); ctx.stroke();
+    label(`${skin.icon} ${skin.unlocked ? skin.name : skin.unlock}`,
+      sx + 64, y + h - 57, 13, '#ffffff', 'center', 800);
+    ctx.globalAlpha = 1;
+  });
 }
 
 function drawCatchCard() {
@@ -711,6 +806,14 @@ function drawCatchCard() {
   ctx.strokeStyle = RARITY[sp.rarity].color; ctx.lineWidth = 4;
   roundRect(ctx, x, y, w, h, 24); ctx.stroke();
   label(c.isNew ? '✨ NEW SPECIES! ✨' : '🎣 CAUGHT!', W / 2, y + 44, 30, RARITY[sp.rarity].color, 'center', 900);
+  // Size-rank medal pinned to the card corner.
+  const rank = c.rank || sizeRankFor(sp, c.kg);
+  ctx.fillStyle = rank.color;
+  ctx.beginPath(); ctx.arc(x + w - 58, y + 58, 40, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3.4;
+  ctx.beginPath(); ctx.arc(x + w - 58, y + 58, 40, 0, Math.PI * 2); ctx.stroke();
+  label(rank.grade, x + w - 58, y + 52, 44, '#1c2a3a', 'center', 900);
+  label('SIZE', x + w - 58, y + 80, 14, '#1c2a3a', 'center', 900);
   // Celebration rays behind the fish.
   ctx.save();
   ctx.translate(W / 2, y + 168);
@@ -731,8 +834,11 @@ function drawCatchCard() {
   label(`⚖️ ${c.kg.toFixed(2)} kg    📏 ${c.lenCm} cm    🪙 +${c.coins} coins`,
     W / 2, y + 362, 26, '#ffe9a3', 'center', 900);
   const pct = c.marketPct || 0;
-  label(`📈 Market ${pct >= 0 ? '▲+' : '▼'}${pct}% today · Catch #${G.caughtToday} · combo ×${G.combo} · log ${Object.keys(G.log).length}/${SPECIES.length}`,
+  const feverText = c.fever ? ` · ${c.fever.icon} ${c.fever.name} +${c.fever.bonusPct}%` : '';
+  label(`📈 Market ${pct >= 0 ? '▲+' : '▼'}${pct}% · ${rank.label}${rank.bonusPct ? ` +${rank.bonusPct}%` : ''}${feverText}`,
     W / 2, y + 402, 19, pct >= 0 ? '#a8ffc9' : '#ffb0a0', 'center', 800);
+  label(`Catch #${G.caughtToday} today · combo ×${G.combo} · log ${Object.keys(G.log).length}/${SPECIES.length} species`,
+    W / 2, y + 428, 17, '#cfe8ff', 'center', 800);
 }
 
 function drawTitle() {
@@ -758,7 +864,7 @@ function drawHookedFish() {
   if (G.state !== 'reeling' || !G.fish) return;
   const pos = fishScreenPos();
   const sp = G.fish;
-  const len = 158 + sp.fight * 17;
+  const len = 216 + sp.fight * 20;
   // A second, smaller fish leaps beside the hooked one, chasing the
   // same bait — the lake is alive, not a solo stage.
   const mateLeap = Math.max(0, Math.sin((G.leapPhase + 0.12) * Math.PI * 2));
@@ -772,6 +878,27 @@ function drawHookedFish() {
     ctx.beginPath();
     ctx.ellipse(mx, HORIZON + 128, 44 + mateLeap * 20, 11, 0, 0, Math.PI * 2);
     ctx.stroke();
+  }
+  // A third fish porpoises on the far side, spray trailing its arc.
+  const thirdLeap = Math.max(0, Math.sin(G.leapPhase * Math.PI * 2 + 5.5));
+  if (thirdLeap > 0.35) {
+    const third = speciesById(sp.id === 'copper' ? 'sunfish' : 'copper');
+    const tx = pos.x - 252;
+    const ty = HORIZON + 122 - thirdLeap * thirdLeap * 104;
+    drawFish(ctx, third, tx, ty, 132, -0.9 + thirdLeap * 1.2,
+      { t: G.t, phase: 4.1, glow: 'rgba(255,190,110,.35)' });
+    ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(tx, HORIZON + 132, 52 + thirdLeap * 22, 12, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(230,250,255,.9)';
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI;
+      ctx.beginPath();
+      ctx.arc(tx + Math.cos(a) * 58, HORIZON + 128 - Math.sin(a) * 44 * thirdLeap,
+        2.4 + (i % 3), 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   if (pos.leap > 0.25) {
     const angle = -0.85 + pos.leap * 1.15;
@@ -804,6 +931,18 @@ function drawHookedFish() {
   }
   G.lineTo = { x: pos.x - len * 0.32, y: pos.y - (pos.leap > 0.25 ? 6 : -14) };
   G.lineSag = G.tension > 70 ? 4 : 34;
+  // The red-and-white bobber rides the line right at the fish's jaw —
+  // the hookup reads instantly even at thumbnail size.
+  const bx = G.lineTo.x - 36; const by = G.lineTo.y - 38;
+  ctx.fillStyle = '#e23b2e';
+  ctx.beginPath(); ctx.arc(bx, by, 13, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.arc(bx, by, 13, 0, Math.PI); ctx.fill();
+  ctx.strokeStyle = 'rgba(20,40,60,.5)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(bx, by, 13, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#ffd54a';
+  ctx.fillRect(bx - 2.4, by - 27, 4.8, 15);
+  ctx.beginPath(); ctx.arc(bx, by - 30, 5.4, 0, Math.PI * 2); ctx.fill();
 }
 
 function drawParticles() {
@@ -849,6 +988,8 @@ function render() {
   drawBiteMarker();
   drawHud();
   drawTodayPanel();
+  drawTournamentPanel();
+  drawMarketTicker();
   drawForecastChip();
   drawTensionMeter();
   drawPrompt();
@@ -908,7 +1049,7 @@ window.addEventListener('keyup', (evt) => {
 function stageShot(name) {
   G.frozen = true;
   G.state = 'idle';
-  G.coins = 342; G.caughtToday = 7; G.earnedToday = 286; G.combo = 4; G.bestCombo = 5;
+  G.coins = 342; G.caughtToday = 7; G.earnedToday = 286; G.combo = 6; G.bestCombo = 6;
   G.questProgress = { 'q-catch': 7, 'q-rare': 1, 'q-earn': 286 };
   G.gearTier = { rod: 1, line: 1, lantern: 1 };
   G.baitStock = { worm: 9, grub: 6, lure: 4, paste: 3 };
@@ -931,14 +1072,17 @@ function stageShot(name) {
     G.leapPhase = 0.25; // leap peak
     G.rodBend = 0.85; G.lean = -0.7;
     const pos = fishScreenPos();
-    for (let i = 0; i < 90; i++) {
+    const rainbow = ['#ff8a7a', '#ffb347', '#ffd54a', '#8ae08a', '#6fd3ff', '#c792ff'];
+    for (let i = 0; i < 130; i++) {
+      const arc = (i % 26) / 26;
       G.particles.push({
-        x: pos.x + rand(-120, 120), y: HORIZON + 124 - Math.abs(rand(-96, 10)),
+        x: pos.x - 150 + arc * 300 + rand(-16, 16),
+        y: HORIZON + 128 - Math.sin(arc * Math.PI) * rand(60, 150),
         vx: 0, vy: 0, r: rand(2, 6.5), life: 1, maxLife: 1, kind: 'drop',
-        color: 'rgba(225,248,255,.95)',
+        color: i % 3 === 0 ? rainbow[i % rainbow.length] : 'rgba(225,248,255,.95)',
       });
     }
-    sparkles(pos.x, pos.y - 40, 26, '#ffe9a3');
+    sparkles(pos.x, pos.y - 40, 40, '#ffe9a3');
     for (const p of G.particles) { p.life = Math.max(p.life, 1.6); p.maxLife = 1.6; }
     toast('PERFECT HOOK! +25% value', '#ffd54a');
     G.toastTimer = 3;
@@ -962,6 +1106,8 @@ function stageShot(name) {
     G.lastCatch = {
       species: speciesById('sunmirror'), kg: 7.84, lenCm: 81,
       coins: 850, perfect: true, isNew: true, marketPct: 42,
+      rank: sizeRankFor(speciesById('sunmirror'), 7.84),
+      fever: comboFeverTier(6),
     };
     G.todayCatch = { perch: 4, stormbass: 2, misttrout: 3, sunmirror: 1, copper: 2 };
     G.rodLift = 1;

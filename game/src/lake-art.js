@@ -129,16 +129,21 @@ export function drawSkyAndLand(ctx, G, pal) {
     ctx.beginPath(); ctx.arc(sun.x + 16, sun.y - 8, 26, 0, Math.PI * 2); ctx.fill();
   }
 
-  // Drifting clouds.
-  ctx.fillStyle = 'rgba(255,255,255,.5)';
-  for (let i = 0; i < 6; i++) {
+  // Drifting clouds with warm-lit undersides.
+  for (let i = 0; i < 7; i++) {
     const cx = ((i * 260 + G.t * (4 + i)) % (W + 320)) - 160;
-    const cy = 56 + (i % 3) * 52;
-    const s = 0.7 + (i % 3) * 0.25;
+    const cy = 52 + (i % 3) * 50;
+    const s = 0.7 + (i % 3) * 0.28;
+    ctx.fillStyle = 'rgba(255,183,165,.45)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 12 * s, 78 * s, 17 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.55)';
     ctx.beginPath();
     ctx.ellipse(cx, cy, 74 * s, 20 * s, 0, 0, Math.PI * 2);
     ctx.ellipse(cx + 44 * s, cy + 6, 52 * s, 16 * s, 0, 0, Math.PI * 2);
     ctx.ellipse(cx - 48 * s, cy + 8, 46 * s, 14 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + 6 * s, cy - 14 * s, 40 * s, 15 * s, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -575,6 +580,37 @@ function drawAngler(ctx, G) {
   ctx.lineTo(hipX + 30, hipY + 16);
   ctx.quadraticCurveTo(hipX, hipY + 30, hipX - 30, hipY + 14);
   ctx.closePath(); ctx.fill();
+  // Fishing vest panels with tackle pockets over the coat.
+  ctx.fillStyle = '#7a6a3a';
+  ctx.beginPath();
+  ctx.moveTo(shoulderX - 24, shoulderY + 10);
+  ctx.lineTo(shoulderX - 2, shoulderY + 4);
+  ctx.lineTo(hipX - 4, hipY + 4);
+  ctx.lineTo(hipX - 27, hipY + 10);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#8a7a44';
+  ctx.beginPath();
+  ctx.moveTo(shoulderX + 26, shoulderY + 12);
+  ctx.lineTo(shoulderX + 8, shoulderY + 4);
+  ctx.lineTo(hipX + 6, hipY + 4);
+  ctx.lineTo(hipX + 27, hipY + 12);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#5d5028';
+  roundRect(ctx, shoulderX - 22, shoulderY + 34, 17, 15, 3); ctx.fill();
+  roundRect(ctx, shoulderX + 9, shoulderY + 34, 17, 15, 3); ctx.fill();
+  ctx.fillStyle = '#ffd54a';
+  ctx.beginPath(); ctx.arc(shoulderX - 14, shoulderY + 28, 3.4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(shoulderX + 17, shoulderY + 28, 3.4, 0, Math.PI * 2); ctx.fill();
+  // Red scarf tails fluttering behind the shoulder.
+  ctx.fillStyle = '#c93b2e';
+  ctx.beginPath();
+  ctx.moveTo(shoulderX - 16, shoulderY + 2);
+  ctx.quadraticCurveTo(shoulderX - 44, shoulderY + 16 + Math.sin(G.t * 3.1) * 5,
+    shoulderX - 40, shoulderY + 44 + Math.sin(G.t * 3.1 + 1) * 6);
+  ctx.quadraticCurveTo(shoulderX - 26, shoulderY + 34, shoulderX - 12, shoulderY + 18);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#a82e24';
+  ctx.beginPath(); ctx.ellipse(shoulderX + 2, shoulderY + 2, 17, 8, 0.15, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#6e3f16';
   ctx.fillRect(hipX - 29, hipY + 2, 58, 10);
   ctx.fillStyle = '#ffd54a';
